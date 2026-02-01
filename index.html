@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CC-CARE Visualizer</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400&display=swap" rel="stylesheet">
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+
+    <style>
+      body { font-family: 'Inter', sans-serif; }
+      .font-transcript { font-family: 'Merriweather', serif; }
+      
+      /* Print Styles - Enforce A4 and Cleanup */
+      @media print {
+        @page {
+          size: A4 portrait;
+          margin: 10mm;
+        }
+        body {
+          background: white;
+          width: 210mm;
+          height: auto;
+          margin: 0;
+          padding: 0;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        #root { width: 100%; }
+        .no-print { display: none !important; }
+        .print-break-inside-avoid { break-inside: avoid; page-break-inside: avoid; }
+        
+        /* Ensure grid colors print */
+        * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        
+        /* Remove screen styling artifacts */
+        .min-h-screen { min-height: 0 !important; }
+        .bg-gray-50 { background-color: white !important; }
+        .shadow-sm { box-shadow: none !important; }
+        .border { border: none !important; }
+      }
+    </style>
+  <link rel="stylesheet" href="/index.css"></head>
+  <body class="bg-gray-50 text-gray-900">
+    <div id="root">
+      <div class="text-center py-10 no-print">Loading App...<br/><small class="text-gray-500">If this persists, check your internet connection (CDNs required).</small></div>
+    </div>
+
+    <script type="text/babel" data-presets="env,react">
+      const { useState, useEffect } = React;
+
+      // --- ICONS & SYMBOLS ---
+      const IconUpload = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
+      const IconFile = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>;
+      const IconPrinter = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>;
+      const IconWord = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M10 9h4"/></svg>;
+      const IconInfo = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>;
+      
+      const EmptySquare = ({ className = "" }) => (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className={className}><rect x="4" y="4" width="16" height="16" stroke="currentColor" strokeWidth="2" /></svg>
+      );
+      const CrossedSquare = ({ className = "" }) => (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className={className}><rect x="4" y="4" width="16" height="16" stroke="currentColor" strokeWidth="2" /><line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" strokeWidth="2" /><line x1="20" y1="4" x2="4" y2="20" stroke="currentColor" strokeWidth="2" /></svg>
+      );
+      const EmptyTriangle = ({ className = "" }) => (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className={className}><path d="M12 4L20 20H4L12 4Z" stroke="currentColor" strokeWidth="2" /></svg>
+      );
+      const CrossedTriangle = ({ className = "" }) => (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className={className}><path d="M12 4L20 20H4L12 4Z" stroke="currentColor" strokeWidth="2" /><line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" strokeWidth="2" /></svg>
+      );
+      const ArrowDown = ({ className = "" }) => (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" className={className}><path d="M12 5V19" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><path d="M19 12L12 19L5 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      );
+      const ArrowUp = ({ className = "" }) => (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" className={className}><path d="M12 19V5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><path d="M5 12L12 5L19 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      );
+
+      // --- WORD EXPORT LOGIC ---
+      const exportToWord = (data, clientName) => {
+        // IMPORTANT: We escape closing tags (e.g. <\/style>) to prevent breaking the script tag in the browser parser.
+        const header = `
+          <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+          <head>
+            <meta charset="utf-8">
+            <style>
+              body { font-family: 'Times New Roman', serif; }
+              table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+              td { padding: 4px; }
+              .turn-header { border-top: 1px solid #ccc; font-size: 9pt; color: #666; padding-top: 12px; }
+              .p-action { color: #7e22ce; font-style: italic; vertical-align: bottom; font-size: 10pt; }
+              .c-action { color: #16a34a; font-style: italic; vertical-align: top; font-size: 10pt; }
+              .speech { font-size: 12pt; font-weight: normal; color: #000; }
+              .speaker-label { width: 30px; font-weight: bold; vertical-align: top; }
+              
+              /* Middle Row: Dashed Line (Eye Contact) & Symbols */
+              .gap-middle { text-align: center; height: 30px; vertical-align: middle; border-bottom: 1px dashed transparent; }
+              
+              /* Bottom Row: Continuous Line (No Eye Contact) */
+              .gap-bottom { text-align: center; height: 10px; vertical-align: middle; border-bottom: 1px solid transparent; }
+              
+              .symbol { font-size: 14pt; font-family: 'Segoe UI Symbol', sans-serif; }
+            <\/style>
+          <\/head>
+          <body>
+            <h1>${clientName || 'CC-CARE Transcription'}<\/h1>
+        `;
+
+        let body = '';
+        data.forEach(t => {
+          // Symbols for Word
+          const shared = t.focus_shared === '1' ? '△' : '';
+          const notShared = t.focus_not_shared === '1' ? '▲' : ''; 
+          const refTaken = t.referent_state === 'taken' ? '□' : '';
+          const refNotTaken = t.referent_state === 'not_taken' ? '⧄' : '';
+          
+          // Logic for lines
+          const isEyeContact = t.eye_contact?.toLowerCase() === 'yes';
+          const isEyeContactNo = t.eye_contact?.toLowerCase() === 'no';
+          
+          // SPECIAL CASE: "Guarda" only in child_action_2
+          const isGuardaSwitch = t.child_action_2?.trim().toLowerCase() === 'guarda';
+
+          // --- DEFINE BORDERS ---
+          
+          // Row 3 (Middle Gap) - Usually Dashed
+          let middleLeftStyle = isEyeContact ? 'border-bottom: 1px dashed #666;' : '';
+          let middleRightStyle = isEyeContact ? 'border-bottom: 1px dashed #666;' : '';
+          
+          // Row 5 (Bottom Gap) - Usually Solid
+          let bottomLeftStyle = isEyeContactNo ? 'border-bottom: 1px solid #000;' : '';
+          let bottomRightStyle = isEyeContactNo ? 'border-bottom: 1px solid #000;' : '';
+
+          // OVERRIDE for "Guarda" Case: 
+          // Left Half (Col 2) = Solid at Bottom (No Contact)
+          // Right Half (Col 3) = Dashed at Middle (Contact)
+          if (isGuardaSwitch) {
+             middleLeftStyle = ''; // No dashed in first half
+             middleRightStyle = 'border-bottom: 1px dashed #666;'; // Dashed in second half
+             
+             bottomLeftStyle = 'border-bottom: 1px solid #000;'; // Solid in first half
+             bottomRightStyle = ''; // No solid in second half
+          }
+          
+          body += `
+            <table>
+              <tr><td colspan="3" class="turn-header">Turn ${t.turn_index} (${t.timestamp})<\/td><\/tr>
+              
+              <tr>
+                <td class="speaker-label"><\/td>
+                <td class="p-action">${t.parent_action_1 || ''}<\/td>
+                <td class="p-action">${t.parent_action_2 || ''}<\/td>
+              <\/tr>
+              
+              <tr>
+                <td class="speaker-label">P:<\/td>
+                <td class="speech">${t.parent_speech_1 || ''}<\/td>
+                <td class="speech">${t.parent_speech_2 || ''}<\/td>
+              <\/tr>
+              
+              <tr>
+                <td class="speaker-label"><\/td>
+                <td class="gap-middle" style="${middleLeftStyle}">
+                   <\/td>
+                <td class="gap-middle" style="${middleRightStyle}">
+                  <span class="symbol">${shared} ${notShared} ${refTaken} ${refNotTaken}<\/span>
+                <\/td>
+              <\/tr>
+              
+              <tr>
+                <td class="speaker-label">C:<\/td>
+                <td class="speech">
+                   ${t.missed_turn === '1' ? '<span style="color:pink; font-weight:bold;">*<\/span>' : t.child_speech_1 || ''}
+                <\/td>
+                <td class="speech">
+                   ${t.child_speech_2 || ''}
+                   ${t.turn_inadequate === '1' ? '[IT]' : ''}
+                   ${t.new_information === '1' ? '[NI]' : ''}
+                <\/td>
+              <\/tr>
+              
+              <tr>
+                <td class="speaker-label"><\/td>
+                <td class="gap-bottom" style="${bottomLeftStyle}">
+                <\/td>
+                <td class="gap-bottom" style="${bottomRightStyle}">
+                <\/td>
+              <\/tr>
+              
+              <tr>
+                <td class="speaker-label"><\/td>
+                <td class="c-action">${t.child_action_1 || ''}<\/td>
+                <td class="c-action">${t.child_action_2 || ''}<\/td>
+              <\/tr>
+            <\/table>
+            <br/>
+          `;
+        });
+
+        const footer = '<\/body><\/html>';
+        const source = header + body + footer;
+        
+        const blob = new Blob(['\ufeff', source], { type: 'application/msword' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${clientName || 'transcript'}.doc`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      };
+
+      // --- COMPONENT: TURN VISUALIZER ---
+      const TurnVisualizer = ({ data }) => {
+        const isEyeContact = data.eye_contact?.toLowerCase() === 'yes';
+        const isEyeContactNo = data.eye_contact?.toLowerCase() === 'no';
+        const isReferentTaken = data.referent_state === 'taken';
+        const isReferentNotTaken = data.referent_state === 'not_taken';
+        const isFocusShared = data.focus_shared === '1';
+        const isFocusNotShared = data.focus_not_shared === '1';
+        const isInadequate = data.turn_inadequate === '1';
+        const isNewInfo = data.new_information === '1';
+        
+        // SPECIAL LOGIC: Guarda Switch
+        // When child_action_2 is exactly "guarda", we split the visuals:
+        // Left half (Col 2) = Solid Line at Bottom (Row 5)
+        // Right half (Col 3) = Dashed Line at Middle (Row 3)
+        const isGuardaSwitch = data.child_action_2?.trim().toLowerCase() === 'guarda';
+        
+        const parentContentExists = data.parent_speech_1 || data.parent_speech_2 || data.parent_action_1 || data.parent_action_2;
+        const isParentMissedTurn = !parentContentExists; 
+        const childContentExists = data.child_speech_1 || data.child_speech_2 || data.child_action_1 || data.child_action_2;
+        const isMissedTurn = data.missed_turn === '1' || (!childContentExists && data.classification_is_inadequate === '1');
+
+        const getIntonation = (text) => {
+          if (!text) return null;
+          const t = text.trim();
+          if (t.endsWith('?')) return <ArrowUp className="w-3 h-3 text-gray-800 ml-1 inline-block align-middle" />;
+          if (t.endsWith('!') || t.endsWith('.')) return <ArrowDown className="w-3 h-3 text-gray-800 ml-1 inline-block align-middle" />;
+          return null;
+        };
+
+        return (
+          <div className="print-break-inside-avoid w-full mb-8 pl-4 border-l-4 border-gray-100 font-transcript print:mb-4 print:pl-0 print:border-none">
+            <div className="text-xs text-gray-400 font-sans mb-1 select-none print:text-gray-500">
+              Turn {data.turn_index} <span className="ml-2 opacity-50">{data.timestamp}s</span>
+            </div>
+            
+            <div className="grid grid-cols-[2rem_1fr_1fr] gap-x-4 print:gap-x-2">
+              
+              {/* ROW 1: Parent Action */}
+              <div className="col-start-2 row-start-1 flex items-end pb-1 min-h-[1.5rem]">
+                <span className="text-purple-600 italic text-sm leading-tight block w-full">{data.parent_action_1}</span>
+              </div>
+              <div className="col-start-3 row-start-1 flex items-end pb-1 min-h-[1.5rem] border-l border-transparent pl-2">
+                <span className="text-purple-600 italic text-sm leading-tight block w-full">{data.parent_action_2}</span>
+              </div>
+
+              {/* ROW 2: Parent Speech */}
+              <div className="col-start-1 row-start-2 font-bold text-gray-700 pt-1">P:</div>
+              <div className="col-start-2 row-start-2 text-gray-900 text-lg leading-snug pb-1">
+                {isParentMissedTurn ? <span className="text-gray-400 font-bold">%</span> : <>{data.parent_speech_1}{getIntonation(data.parent_speech_1)}</>}
+              </div>
+              <div className="col-start-3 row-start-2 text-gray-900 text-lg leading-snug border-l border-transparent pl-2 pb-1">
+                {data.parent_speech_2}{getIntonation(data.parent_speech_2)}
+              </div>
+
+              {/* ROW 3: Middle Gap (Symbols & Dashed Line) */}
+              <div className="col-start-2 col-span-2 row-start-3 relative h-8 my-1 flex items-center">
+                 
+                 {/* Logic for Dashed Line */}
+                 {isGuardaSwitch ? (
+                   // Special Case: Guarda -> Only Right Side Dashed
+                   <>
+                     <div className="w-1/2 h-px"></div> {/* Empty Left */}
+                     <div className="w-1/2 h-px border-t-2 border-dotted border-gray-400 self-center"></div> {/* Dashed Right */}
+                   </>
+                 ) : (
+                   // Standard Case: Eye Contact -> Full Dashed
+                   isEyeContact && <div className="w-full border-t-2 border-dotted border-gray-400"></div>
+                 )}
+                 
+                 {/* Symbols */}
+                 <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white px-3 flex gap-4 z-10 print:px-2">
+                    {isFocusShared && <EmptyTriangle className="w-5 h-5 text-gray-800" />}
+                    {isFocusNotShared && <CrossedTriangle className="w-5 h-5 text-gray-800" />}
+                    {isReferentTaken && <EmptySquare className="w-4 h-4 text-gray-800" />}
+                    {isReferentNotTaken && <CrossedSquare className="w-4 h-4 text-gray-800" />}
+                 </div>
+              </div>
+
+              {/* ROW 4: Child Speech */}
+              <div className="col-start-1 row-start-4 font-bold text-gray-700 pt-1">C:</div>
+              <div className="col-start-2 row-start-4 text-gray-900 text-lg leading-snug pt-1">
+                {isMissedTurn ? <span className="text-pink-500 text-2xl font-bold leading-none select-none">*</span> : 
+                  <>
+                    {data.child_speech_1}
+                    {!data.child_speech_2 && !data.child_action_2 && (
+                      <>{isInadequate && <span className="text-[10px] align-top font-sans font-bold border border-gray-400 ml-1 px-1 rounded text-gray-600">IT</span>}
+                      {isNewInfo && <span className="text-[10px] align-top font-sans font-bold border border-gray-400 ml-1 px-1 rounded text-gray-600">NI</span>}</>
+                    )}
+                  </>
+                }
+              </div>
+              <div className="col-start-3 row-start-4 text-gray-900 text-lg leading-snug border-l border-transparent pl-2 pt-1">
+                {data.child_speech_2}
+                {isInadequate && (data.child_speech_2 || data.child_action_2) && <span className="text-[10px] align-top font-sans font-bold border border-gray-400 ml-1 px-1 rounded text-gray-600">IT</span>}
+                {isNewInfo && (data.child_speech_2 || data.child_action_2) && <span className="text-[10px] align-top font-sans font-bold border border-gray-400 ml-1 px-1 rounded text-gray-600">NI</span>}
+              </div>
+
+              {/* ROW 5: Bottom Gap (Solid Line) */}
+              <div className="col-start-2 col-span-2 row-start-5 relative h-2 my-0 flex items-center">
+                 {/* Logic for Solid Line */}
+                 {isGuardaSwitch ? (
+                   // Special Case: Guarda -> Only Left Side Solid
+                   <>
+                     <div className="w-1/2 h-px border-t border-gray-800 self-center"></div> {/* Solid Left */}
+                     <div className="w-1/2 h-px"></div> {/* Empty Right */}
+                   </>
+                 ) : (
+                   // Standard Case: No Eye Contact -> Full Solid
+                   isEyeContactNo && <div className="w-full border-t border-gray-800"></div>
+                 )}
+              </div>
+
+              {/* ROW 6: Child Action */}
+              <div className="col-start-2 row-start-6 pt-1 min-h-[1.5rem]">
+                 <span className="text-green-600 italic text-sm leading-tight block w-full">{data.child_action_1}</span>
+              </div>
+              <div className="col-start-3 row-start-6 pt-1 min-h-[1.5rem] border-l border-transparent pl-2">
+                 <span className="text-green-600 italic text-sm leading-tight block w-full">{data.child_action_2}</span>
+              </div>
+
+            </div>
+          </div>
+        );
+      };
+
+      // --- MAIN APP COMPONENT ---
+      const App = () => {
+        const [data, setData] = useState([]);
+        const [loading, setLoading] = useState(false);
+        const [error, setError] = useState(null);
+        const [showLegend, setShowLegend] = useState(true);
+        const [clientName, setClientName] = useState('');
+
+        const processData = (results) => {
+          if (results.errors && results.errors.length > 0) {
+            console.error(results.errors);
+          }
+          const transformed = results.data
+            .filter(row => row.turn_index && row.turn_index.trim() !== '')
+            .map(row => row);
+          setData(transformed);
+          setLoading(false);
+        };
+
+        const handleFileUpload = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          setLoading(true);
+          setError(null);
+          Papa.parse(file, {
+            header: true, delimiter: ";", skipEmptyLines: true,
+            complete: processData,
+            error: (err) => { setError(err.message); setLoading(false); }
+          });
+        };
+
+        return (
+          <div className="min-h-screen bg-gray-50 pb-20 print:pb-0 print:bg-white print:min-h-0">
+            <header className="bg-white border-b sticky top-0 z-50 shadow-sm no-print">
+              <div className="max-w-5xl mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-2">
+                  <IconFile />
+                  <h1 className="text-xl font-bold text-gray-900 tracking-tight">CC-CARE Visualizer</h1>
+                </div>
+                
+                {/* Client Name Input */}
+                <div className="flex-1 max-w-xs mx-4">
+                  <input 
+                    type="text" 
+                    placeholder="Enter Client Name..." 
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                
+                <div className="flex items-center gap-4">
+                  <button onClick={() => { window.focus(); window.print(); }} className="flex items-center gap-2 px-4 py-2 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 text-sm font-medium">
+                    <IconPrinter /> <span>Print / PDF</span>
+                  </button>
+
+                  <button 
+                    onClick={() => { if(data.length) exportToWord(data, clientName); else alert("Please upload a file first"); }} 
+                    className={`flex items-center gap-2 px-4 py-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-lg text-sm font-medium ${data.length ? 'hover:bg-blue-100' : 'opacity-50 cursor-not-allowed'}`}
+                  >
+                    <IconWord /> <span>Word Export</span>
+                  </button>
+
+                  <label className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 cursor-pointer text-sm font-medium">
+                    <IconUpload />
+                    <span>Upload CSV</span>
+                    <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
+                  </label>
+                  
+                  <button onClick={() => setShowLegend(!showLegend)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-full" title="Toggle Legend">
+                    <IconInfo />
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <main className="max-w-5xl mx-auto px-4 py-8 print:p-0 print:w-full print:max-w-none">
+              {/* Print Only Header */}
+              {clientName && (
+                <div className="hidden print:block mb-8 border-b-2 border-gray-900 pb-4">
+                  <h1 className="text-2xl font-bold text-gray-900">{clientName}</h1>
+                  <p className="text-sm text-gray-500">CC-CARE Transcription Report</p>
+                </div>
+              )}
+            
+              {loading && <div className="text-center py-20 no-print">Loading...</div>}
+              {error && <div className="bg-red-50 text-red-700 p-4 mb-6 rounded">{error}</div>}
+
+              {showLegend && !loading && (
+                <div className="mb-8 p-6 bg-gray-50 rounded-xl border border-gray-200 shadow-sm no-print">
+                  <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">Legend</h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-y-4 gap-x-8 text-sm">
+                    <div className="flex items-center gap-2"><span className="text-purple-600 italic font-medium">Purple</span> <span>Parent Action</span></div>
+                    <div className="flex items-center gap-2"><span className="text-green-600 italic font-medium">Green</span> <span>Child Action</span></div>
+                    <div className="flex items-center gap-2"><div className="border-t-2 border-dotted border-gray-400 w-8 h-0"></div> <span>Eye Contact</span></div>
+                    <div className="flex items-center gap-2"><div className="border-t border-gray-800 w-8 h-0"></div> <span>No Eye Contact</span></div>
+                    <div className="flex items-center gap-2"><span className="text-pink-500 font-bold text-xl">*</span> <span>Child No Response</span></div>
+                    <div className="flex items-center gap-2"><span className="text-gray-400 font-bold text-lg">%</span> <span>Parent No Response</span></div>
+                    <div className="flex items-center gap-2"><EmptySquare className="w-4 h-4" /> <span>Referent Taken</span></div>
+                    <div className="flex items-center gap-2"><CrossedSquare className="w-4 h-4" /> <span>Referent Not Taken</span></div>
+                    <div className="flex items-center gap-2"><EmptyTriangle className="w-4 h-4" /> <span>Shared Attention</span></div>
+                    <div className="flex items-center gap-2"><CrossedTriangle className="w-4 h-4" /> <span>Not Shared</span></div>
+                  </div>
+                </div>
+              )}
+
+              {!loading && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 min-h-[500px] print:shadow-none print:border-none print:p-0 print:min-h-0">
+                  {data.length === 0 ? <div className="text-center text-gray-400 py-20">No data loaded. Please upload a CSV file.</div> : 
+                    data.map((turn, i) => <TurnVisualizer key={i} data={turn} />)
+                  }
+                </div>
+              )}
+            </main>
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  <script type="module" src="/index.tsx"></script></body>
+</html>
